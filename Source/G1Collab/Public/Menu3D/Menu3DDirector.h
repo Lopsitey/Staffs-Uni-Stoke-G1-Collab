@@ -156,6 +156,11 @@ private:
 	void RebuildTrail();
 	FVector TrailPoint(const AMenuChapterStop& From, const AMenuChapterStop& To, float Alpha) const;
 	void UpdateSkyBackdrop();
+	void UpdatePresentation();
+	void StartWorldMove(const FTransform& Target, float FieldOfView, float Duration);
+	void BeginFocusMove(float Duration);
+	void ContinueFocusMove();
+	FTransform CaveMouthPose(const AMenuChapterStop& Stop) const;
 
 	UPROPERTY()
 	TArray<TObjectPtr<AMenuChapterStop>> Stops;
@@ -174,6 +179,21 @@ private:
 	int32 SelectedStop = 0;
 	int32 SelectedLevel = 0;
 	bool bChapterStarted = false;
+	bool bWorldMove = false;
+	bool bHoldWorld = false;
+	bool bEnteringInterior = false;
+	bool bLeavingToTitle = false;
+	bool bContinuePending = false;
+	bool bHoldingApproach = false;
+	bool bCaveEnterMouth = false;
+	bool bCaveLeaveMouth = false;
+	float ApproachHold = 0.0f;
+	int32 PendingStop = INDEX_NONE;
+
+	FTransform WorldStart = FTransform::Identity;
+	FTransform WorldTarget = FTransform::Identity;
+	float WorldFovStart = 42.0f;
+	float WorldFovTarget = 42.0f;
 
 	FPose Pose;
 	FPose PoseVelocity;

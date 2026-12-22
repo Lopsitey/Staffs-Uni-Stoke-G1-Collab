@@ -29,12 +29,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCameraComponent> ViewCamera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UCameraComponent> ApproachCamera; // Optional first framing, used to pan into the cave mouth
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Beacon;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPointLightComponent> BeaconLight;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
 	int32 StopIndex = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
+	bool bUseApproachCamera = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
 	TObjectPtr<UDA_ChapterData> ChapterData;
 
@@ -68,6 +72,8 @@ public:
 
 	void SetProgress(TArray<bool> InLevelsUnlocked, bool bInCompleted);
 	void SetFocused(bool bInFocused);
+	void SetMenuStarted(bool bInMenuStarted);
+	bool HasApproachCamera() const;
 
 	UFUNCTION(BlueprintPure, Category = "Chapter")
 	bool IsUnlocked() const { return LevelsUnlocked.Contains(true); }
@@ -96,10 +102,16 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> BeaconMaterial;
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> PortalMaterials;
+	TArray<float> PortalGlow;
+	TArray<int32> PortalMaterialSlots; // 1 when the stored glow is the door Emissive parameter, 2 for the rim colour
+	TArray<FLinearColor> PortalRimColours;
 
 	TArray<bool> LevelsUnlocked;
 	bool bCompleted = false;
 	bool bFocused = false;
+	bool bMenuStarted = false;
 	float FocusAlpha = 0.0f;
 	float LightIntensity = 0.0f;
 	FVector BeaconLocation = FVector::ZeroVector;

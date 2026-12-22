@@ -107,18 +107,52 @@ void AMenu3DDirector::Tick(float DeltaTime)
 		bChapterStarted = true;
 		StartChapter(Stop->ChapterData, SelectedLevel);
 	}
+
+	if (bContinuePending && MoveTime >= MoveDuration)
+	{
+		bContinuePending = false;
+		ContinueFocusMove();
+	}
+
+	if (bHoldingApproach)
+	{
+		ApproachHold -= DeltaTime;
+		if (ApproachHold <= 0.0f)
+		{
+			bHoldingApproach = false;
+			AMenuChapterStop* CaveStop = GetSelectedStop();
+			if (CaveStop)
+			{
+				bCaveEnterMouth = true;
+				StartWorldMove(CaveMouthPose(*CaveStop), CaveStop->ViewCamera->FieldOfView, ChapterMoveDuration * 0.55f);
+			}
+		}
+	}
 }
 
 void AMenu3DDirector::SelectStop(int32 NewStop)
 {
-	if (View != EMenu3DView::Chapter || !Stops.IsValidIndex(NewStop) || NewStop == SelectedStop)
+	if (View != EMenu3DView::Chapter || !Stops.IsValidIndex(NewStop) || NewStop == SelectedStop || bContinuePending || bHoldingApproach)
 	{
 		return;
 	}
 
 	Stops[SelectedStop]->SetFocused(false);
-	SelectedStop = NewStop;
 	PlayMenuSound(MoveSound, FMath::FRandRange(0.95f, 1.05f));
+
+	AMenuChapterStop* Leaving = GetSelectedStop();
+	if (Leaving && Leaving->HasApproachCamera())
+	{
+		PendingStop = NewStop;
+		bLeavingToTitle = false;
+		bEnteringInterior = false;
+		bCaveLeaveMouth = true;
+		StartWorldMove(CaveMouthPose(*Leaving), Leaving->ApproachCamera->FieldOfView, ChapterMoveDuration * 0.55f);
+		UpdatePresentation();
+		return;
+	}
+
+	SelectedStop = NewStop;
 	FocusSelectedStop(ChapterMoveDuration);
 }
 
@@ -142,7 +176,7 @@ void AMenu3DDirector::StepLevel(int32 Step)
 void AMenu3DDirector::Confirm()
 {
 	AMenuChapterStop* Stop = GetSelectedStop();
-	if (!Stop || View == EMenu3DView::Launching)
+	if (!Stop || View == EMenu3DView::Launching || bHoldingApproach)
 	{
 		return;
 	}
@@ -152,6 +186,7 @@ void AMenu3DDirector::Confirm()
 		PlayMenuSound(ConfirmSound);
 		SetView(EMenu3DView::Chapter);
 		FocusSelectedStop(TitleMoveDuration);
+		UpdatePresentation();
 		return;
 	}
 
@@ -168,7 +203,14 @@ void AMenu3DDirector::Confirm()
 	const FVector Focus = Stop->GetActorLocation();
 	const FVector Eye = Stop->ViewCamera->GetComponentLocation();
 	const FTransform DiveView((Focus - Eye).Rotation(), FMath::Lerp(Eye, Focus, LaunchPush));
-	StartMove(MakePose(DiveView, Stop->ViewCamera->FieldOfView), LaunchDuration);
+	if (Stop->HasApproachCamera() || bWorldMove)
+	{
+		StartWorldMove(DiveView, Stop->ViewCamera->FieldOfView, LaunchDuration);
+	}
+	else
+	{
+		StartMove(MakePose(DiveView, Stop->ViewCamera->FieldOfView), LaunchDuration);
+	}
 
 	const APlayerController* PlayerController = GetController<APlayerController>();
 	if (PlayerController && PlayerController->PlayerCameraManager)
@@ -180,15 +222,30 @@ void AMenu3DDirector::Confirm()
 
 void AMenu3DDirector::Back()
 {
-	if (View != EMenu3DView::Chapter)
+	if (View != EMenu3DView::Chapter || bContinuePending || bHoldingApproach)
 	{
 		return;
 	}
 
 	Stops[SelectedStop]->SetFocused(false);
 	PlayMenuSound(BackSound, 0.8f);
+
+	AMenuChapterStop* Leaving = GetSelectedStop();
+	if (Leaving && Leaving->HasApproachCamera())
+	{
+		bLeavingToTitle = true;
+		PendingStop = INDEX_NONE;
+		bEnteringInterior = false;
+		bCaveLeaveMouth = true;
+		StartWorldMove(CaveMouthPose(*Leaving), Leaving->ApproachCamera->FieldOfView, ChapterMoveDuration * 0.55f);
+		UpdatePresentation();
+		OnBack.Broadcast();
+		return;
+	}
+
 	SetView(EMenu3DView::Title);
 	StartMove(MakePose(TitleView->GetComponentTransform(), TitleView->FieldOfView), TitleMoveDuration);
+	UpdatePresentation();
 	OnBack.Broadcast();
 }
 
@@ -218,6 +275,7 @@ void AMenu3DDirector::RefreshProgress()
 		}
 	}
 	RebuildTrail();
+	UpdatePresentation();
 
 	AMenuChapterStop* Stop = GetSelectedStop();
 	if (View == EMenu3DView::Chapter && Stop)
@@ -247,6 +305,8 @@ AMenu3DDirector::FPose AMenu3DDirector::MakePose(const FTransform& ViewTransform
 void AMenu3DDirector::StartMove(FPose Target, float Duration)
 {
 	// Take the short way round, and carry the current speed over so interrupted moves stay smooth
+	bWorldMove = false;
+	bHoldWorld = false;
 	Target.Orbit.X = Pose.Orbit.X + FMath::FindDeltaAngleDegrees(Pose.Orbit.X, Target.Orbit.X);
 	Target.Aim.X = Pose.Aim.X + FMath::FindDeltaAngleDegrees(Pose.Aim.X, Target.Aim.X);
 	MoveStart = Pose;
@@ -254,12 +314,31 @@ void AMenu3DDirector::StartMove(FPose Target, float Duration)
 	MoveTarget = Target;
 	MoveTime = 0.0f;
 	MoveDuration = FMath::Max(Duration, UE_KINDA_SMALL_NUMBER);
+	bContinuePending = bEnteringInterior;
+}
+
+void AMenu3DDirector::StartWorldMove(const FTransform& Target, float FieldOfView, float Duration)
+{
+	bWorldMove = true;
+	WorldStart = Camera->GetComponentTransform();
+	WorldTarget = Target;
+	WorldFovStart = Camera->FieldOfView;
+	WorldFovTarget = FieldOfView;
+	MoveTime = 0.0f;
+	MoveDuration = FMath::Max(Duration, UE_KINDA_SMALL_NUMBER);
+	PoseVelocity = FPose();
+	bContinuePending = View != EMenu3DView::Launching;
 }
 
 void AMenu3DDirector::AdvanceMove(float DeltaTime)
 {
 	MoveTime = FMath::Min(MoveTime + DeltaTime, MoveDuration);
 	const double Alpha = MoveTime / MoveDuration;
+
+	if (bWorldMove)
+	{
+		return;
+	}
 
 	const auto Ease = [this, Alpha](const FVector& Start, const FVector& StartVelocity, const FVector& End, FVector& OutVelocity)
 	{
@@ -275,6 +354,23 @@ void AMenu3DDirector::UpdateCamera(float DeltaTime)
 {
 	const float Time = GetWorld()->GetTimeSeconds();
 	const auto Sway = [Noise = Time * SwaySpeed](float Offset) { return FMath::PerlinNoise1D(Noise + Offset); };
+
+	if (bHoldWorld && !bWorldMove)
+	{
+		Camera->SetWorldTransform(WorldTarget);
+		Camera->SetFieldOfView(WorldFovTarget);
+		return;
+	}
+
+	if (bWorldMove)
+	{
+		const float Alpha = FMath::InterpEaseInOut(0.0f, 1.0f, MoveTime / MoveDuration, 2.0f);
+		const FVector Location = FMath::Lerp(WorldStart.GetLocation(), WorldTarget.GetLocation(), Alpha);
+		const FQuat Rotation = FQuat::Slerp(WorldStart.GetRotation(), WorldTarget.GetRotation(), Alpha);
+		Camera->SetWorldLocationAndRotation(Location, Rotation);
+		Camera->SetFieldOfView(FMath::Lerp(WorldFovStart, WorldFovTarget, Alpha));
+		return;
+	}
 
 	TitleWeight = FMath::FInterpTo(TitleWeight, View == EMenu3DView::Title ? 1.0f : 0.0f, DeltaTime, 3.0f);
 	const double Angle = Pose.Orbit.X + TitleWeight * TitleDriftAngle * FMath::Sin(Time * UE_TWO_PI / TitleDriftPeriod);
@@ -292,16 +388,137 @@ void AMenu3DDirector::FocusSelectedStop(float Duration)
 	AMenuChapterStop* Stop = GetSelectedStop();
 	Stop->SetFocused(true);
 	SelectedLevel = Stop->GetStartLevel();
-	StartMove(MakePose(Stop->ViewCamera->GetComponentTransform(), Stop->ViewCamera->FieldOfView), Duration);
+	BeginFocusMove(Duration);
 	UpdateSkyBackdrop();
+	UpdatePresentation();
 	OnSelectionChanged.Broadcast(Stop, SelectedLevel);
+}
+
+void AMenu3DDirector::BeginFocusMove(float Duration)
+{
+	AMenuChapterStop* Stop = GetSelectedStop();
+	bEnteringInterior = false;
+	bLeavingToTitle = false;
+	bHoldingApproach = false;
+	bCaveEnterMouth = false;
+	bCaveLeaveMouth = false;
+	PendingStop = INDEX_NONE;
+	if (Stop && Stop->HasApproachCamera())
+	{
+		bEnteringInterior = true;
+		StartMove(MakePose(Stop->ApproachCamera->GetComponentTransform(), Stop->ApproachCamera->FieldOfView), Duration);
+		return;
+	}
+
+	StartMove(MakePose(Stop->ViewCamera->GetComponentTransform(), Stop->ViewCamera->FieldOfView), Duration);
+}
+
+FTransform AMenu3DDirector::CaveMouthPose(const AMenuChapterStop& Stop) const
+{
+	const FVector Approach = Stop.ApproachCamera->GetComponentLocation();
+	const FVector Interior = Stop.ViewCamera->GetComponentLocation();
+	FVector Mouth = FMath::Lerp(Approach, Interior, 0.42f);
+	Mouth.Z = 160.0f;
+	const FRotator Rotation = (Interior - Mouth).Rotation();
+	return FTransform(Rotation, Mouth);
+}
+
+void AMenu3DDirector::ContinueFocusMove()
+{
+	if (bEnteringInterior)
+	{
+		bEnteringInterior = false;
+		bHoldingApproach = true;
+		ApproachHold = 0.85f;
+		return;
+	}
+
+	if (bCaveEnterMouth)
+	{
+		bCaveEnterMouth = false;
+		AMenuChapterStop* CaveStop = GetSelectedStop();
+		if (CaveStop)
+		{
+			StartWorldMove(CaveStop->ViewCamera->GetComponentTransform(), CaveStop->ViewCamera->FieldOfView, ChapterMoveDuration);
+			Pose = MakePose(CaveStop->ViewCamera->GetComponentTransform(), CaveStop->ViewCamera->FieldOfView);
+			bHoldWorld = true;
+		}
+		return;
+	}
+
+	if (bCaveLeaveMouth)
+	{
+		bCaveLeaveMouth = false;
+		AMenuChapterStop* CaveStop = GetSelectedStop();
+		if (CaveStop && CaveStop->HasApproachCamera())
+		{
+			StartWorldMove(CaveStop->ApproachCamera->GetComponentTransform(), CaveStop->ApproachCamera->FieldOfView, ChapterMoveDuration * 0.55f);
+		}
+		return;
+	}
+
+	if (bHoldWorld && bWorldMove && !bLeavingToTitle && PendingStop == INDEX_NONE)
+	{
+		bWorldMove = false;
+		return;
+	}
+
+	if (bWorldMove && PendingStop != INDEX_NONE)
+	{
+		const int32 NextStop = PendingStop;
+		PendingStop = INDEX_NONE;
+		bWorldMove = false;
+		Pose = MakePose(Camera->GetComponentTransform(), Camera->FieldOfView);
+		SelectedStop = NextStop;
+		FocusSelectedStop(ChapterMoveDuration);
+		return;
+	}
+
+	if (bWorldMove && bLeavingToTitle)
+	{
+		bLeavingToTitle = false;
+		bWorldMove = false;
+		Pose = MakePose(Camera->GetComponentTransform(), Camera->FieldOfView);
+		SetView(EMenu3DView::Title);
+		StartMove(MakePose(TitleView->GetComponentTransform(), TitleView->FieldOfView), TitleMoveDuration);
+		UpdatePresentation();
+	}
 }
 
 void AMenu3DDirector::SetView(EMenu3DView NewView)
 {
 	View = NewView;
 	UpdateSkyBackdrop();
+	UpdatePresentation();
 	OnViewChanged.Broadcast(View);
+}
+
+void AMenu3DDirector::UpdatePresentation()
+{
+	const bool bStarted = View != EMenu3DView::Title;
+	for (AMenuChapterStop* Stop : Stops)
+	{
+		if (Stop)
+		{
+			Stop->SetMenuStarted(bStarted);
+		}
+	}
+
+	for (int32 Index = 0; Index < TrailBeads.Num(); ++Index)
+	{
+		UStaticMeshComponent* Bead = TrailBeads[Index];
+		if (!Bead)
+		{
+			continue;
+		}
+
+		const int32 Chapter = TrailBeadChapter.IsValidIndex(Index) ? TrailBeadChapter[Index] : INDEX_NONE;
+		const int32 Level = TrailBeadLevel.IsValidIndex(Index) ? TrailBeadLevel[Index] : INDEX_NONE;
+		const bool bKnown = Stops.IsValidIndex(Chapter) && Stops[Chapter] && Stops[Chapter]->GetLevelCount() > Level;
+		const bool bShow = bStarted && View == EMenu3DView::Chapter && Chapter == SelectedStop && bKnown;
+		Bead->SetVisibility(bShow);
+		Bead->SetHiddenInGame(!bShow);
+	}
 }
 
 void AMenu3DDirector::UpdateSkyBackdrop()
@@ -325,16 +542,16 @@ void AMenu3DDirector::PlayMenuSound(USoundBase* Sound, float Pitch) const
 
 FVector AMenu3DDirector::TrailPoint(const AMenuChapterStop& From, const AMenuChapterStop& To, float Alpha) const
 {
-	const FVector Start = From.GetActorLocation();
-	const FVector End = To.GetActorLocation();
+	const FVector Start = From.HasApproachCamera() ? From.ApproachCamera->GetComponentLocation() : From.GetActorLocation();
+	const FVector End = To.HasApproachCamera() ? To.ApproachCamera->GetComponentLocation() : To.GetActorLocation();
 	const FVector Origin = GetActorLocation();
 	const FVector StartOffset = Start - Origin;
 	const FVector EndOffset = End - Origin;
 	const float StartAngle = FMath::Atan2(StartOffset.Y, StartOffset.X);
 	const float EndAngle = StartAngle + FMath::FindDeltaAngleRadians(StartAngle, FMath::Atan2(EndOffset.Y, EndOffset.X));
 	const float Angle = FMath::Lerp(StartAngle, EndAngle, Alpha);
-	const float Radius = FMath::Lerp(StartOffset.Size2D(), EndOffset.Size2D(), Alpha) + 80.0f;
-	const float Height = FMath::Lerp(Start.Z, End.Z, Alpha) + 70.0f + FMath::Sin(Alpha * UE_PI) * 40.0f;
+	const float Radius = FMath::Lerp(StartOffset.Size2D(), EndOffset.Size2D(), Alpha) + 1500.0f;
+	const float Height = FMath::Lerp(Start.Z, End.Z, Alpha) + 180.0f + FMath::Sin(Alpha * UE_PI) * 80.0f;
 	return Origin + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Height - Origin.Z);
 }
 
@@ -379,8 +596,16 @@ void AMenu3DDirector::RebuildTrail()
 			Bead->SetCastShadow(false);
 			Bead->SetupAttachment(RootComponent);
 			Bead->RegisterComponent();
-			Bead->SetWorldLocation(TrailPoint(*From, *To, Alpha));
-			Bead->SetWorldScale3D(FVector(TrailBeadSize / 50.0f));
+			const FVector Eye = From->ViewCamera->GetComponentLocation();
+			const FVector Portal = From->GetActorLocation();
+			const FVector Forward = (Portal - Eye).GetSafeNormal();
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+			const float Side = From->HasApproachCamera() ? -1.0f : 1.0f;
+			const FVector Point = Portal + Right * Side * (180.0f + Level * 72.0f) - Forward * 160.0f + FVector(0.0f, 0.0f, 110.0f + Level * 12.0f);
+			Bead->SetWorldLocation(Point);
+			Bead->SetWorldScale3D(FVector(TrailBeadSize / 28.0f));
+			Bead->SetVisibility(false);
+			Bead->SetHiddenInGame(true);
 
 			UMaterialInstanceDynamic* Material = Bead->CreateDynamicMaterialInstance(0, TrailBeadMaterial);
 			const bool bLit = From->IsLevelUnlocked(Level);

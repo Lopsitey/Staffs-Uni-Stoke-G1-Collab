@@ -26,6 +26,11 @@ AMenuChapterStop::AMenuChapterStop()
 	ViewCamera->SetRelativeLocation(FVector(-1500.0f, 0.0f, 250.0f));
 	ViewCamera->SetAutoActivate(false);
 
+	ApproachCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ApproachCamera"));
+	ApproachCamera->SetupAttachment(RootComponent);
+	ApproachCamera->SetRelativeLocation(FVector(-2200.0f, 0.0f, 280.0f));
+	ApproachCamera->SetAutoActivate(false);
+
 	Beacon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beacon"));
 	Beacon->SetupAttachment(RootComponent);
 	Beacon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -49,6 +54,47 @@ void AMenuChapterStop::BeginPlay()
 		BeaconMaterial->SetVectorParameterValue(TEXT("Colour"), AccentColour);
 	}
 
+	TArray<UStaticMeshComponent*> Meshes;
+	GetComponents<UStaticMeshComponent>(Meshes);
+	for (UStaticMeshComponent* Mesh : Meshes)
+	{
+		const FString Name = Mesh->GetName();
+		if (Name != TEXT("Portal") && Name != TEXT("PortalRim") && Name != TEXT("Door"))
+		{
+			continue;
+		}
+
+		UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0);
+		if (!Material)
+		{
+			continue;
+		}
+
+		float Glow = 1.0f;
+		FLinearColor RimColour = FLinearColor::White;
+		int32 Slot = 0;
+		if (Name == TEXT("Door"))
+		{
+			Material->GetScalarParameterValue(TEXT("Emissive"), Glow);
+			Slot = 1;
+		}
+		else if (Name == TEXT("PortalRim"))
+		{
+			Material->GetVectorParameterValue(TEXT("Colour"), RimColour);
+			Slot = 2;
+		}
+		else
+		{
+			Material->GetScalarParameterValue(TEXT("EdgeGlow"), Glow);
+		}
+		PortalMaterials.Add(Material);
+		PortalGlow.Add(Glow);
+		PortalMaterialSlots.Add(Slot);
+		PortalRimColours.Add(RimColour);
+	}
+
+	SetMenuStarted(false);
+
 	Super::BeginPlay();
 }
 
@@ -57,7 +103,7 @@ void AMenuChapterStop::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	FocusAlpha = FMath::FInterpTo(FocusAlpha, bFocused ? 1.0f : 0.0f, DeltaTime, 5.0f);
-	const float Glow = IsUnlocked() ? FMath::Lerp(IdleGlow, FocusGlow, FocusAlpha) : LockedGlow;
+	const float Glow = !bMenuStarted ? 0.0f : (IsUnlocked() ? FMath::Lerp(IdleGlow, FocusGlow, FocusAlpha) : LockedGlow);
 	const float Time = GetWorld()->GetTimeSeconds();
 	const float Bob = FMath::Sin(Time * 1.4f + StopIndex) * BobHeight;
 
@@ -85,6 +131,7 @@ void AMenuChapterStop::SetProgress(TArray<bool> InLevelsUnlocked, bool bInComple
 	LevelsUnlocked = MoveTemp(InLevelsUnlocked);
 	bCompleted = bInCompleted;
 	OnProgressChanged();
+	SetMenuStarted(bMenuStarted);
 }
 
 void AMenuChapterStop::SetFocused(bool bInFocused)
@@ -93,6 +140,49 @@ void AMenuChapterStop::SetFocused(bool bInFocused)
 	{
 		bFocused = bInFocused;
 		OnFocusChanged(bFocused);
+	}
+}
+
+bool AMenuChapterStop::HasApproachCamera() const
+{
+	return bUseApproachCamera && ApproachCamera != nullptr;
+}
+
+void AMenuChapterStop::SetMenuStarted(bool bInMenuStarted)
+{
+	bMenuStarted = bInMenuStarted;
+	Beacon->SetVisibility(bMenuStarted);
+	Beacon->SetHiddenInGame(!bMenuStarted);
+	BeaconLight->SetVisibility(bMenuStarted);
+
+	const bool bLit = IsUnlocked();
+	for (int32 Index = 0; Index < PortalMaterials.Num(); ++Index)
+	{
+		if (PortalMaterials[Index])
+		{
+			const int32 Slot = PortalMaterialSlots.IsValidIndex(Index) ? PortalMaterialSlots[Index] : 0;
+			if (Slot == 2)
+			{
+				const FLinearColor Lit = PortalRimColours.IsValidIndex(Index) ? PortalRimColours[Index] : FLinearColor::White;
+				PortalMaterials[Index]->SetVectorParameterValue(TEXT("Colour"), bLit ? Lit : Lit * 0.08f);
+			}
+			else
+			{
+				PortalMaterials[Index]->SetScalarParameterValue(Slot == 1 ? TEXT("Emissive") : TEXT("EdgeGlow"), bLit ? PortalGlow[Index] : 0.0f);
+			}
+		}
+	}
+
+	TArray<UStaticMeshComponent*> Meshes;
+	GetComponents<UStaticMeshComponent>(Meshes);
+	for (UStaticMeshComponent* Mesh : Meshes)
+	{
+		const FString Name = Mesh->GetName();
+		if (Name == TEXT("Portal") || Name == TEXT("PortalRim") || Name == TEXT("Door"))
+		{
+			Mesh->SetVisibility(true);
+			Mesh->SetHiddenInGame(false);
+		}
 	}
 }
 
