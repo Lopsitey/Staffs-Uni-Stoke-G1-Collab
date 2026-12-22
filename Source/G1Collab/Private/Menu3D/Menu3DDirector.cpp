@@ -176,7 +176,7 @@ void AMenu3DDirector::StepLevel(int32 Step)
 void AMenu3DDirector::Confirm()
 {
 	AMenuChapterStop* Stop = GetSelectedStop();
-	if (!Stop || View == EMenu3DView::Launching || bHoldingApproach)
+	if (!Stop || View == EMenu3DView::Launching || bHoldingApproach || bContinuePending || bEnteringInterior || bCaveEnterMouth || bCaveLeaveMouth)
 	{
 		return;
 	}
