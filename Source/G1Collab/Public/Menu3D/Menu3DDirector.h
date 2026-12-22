@@ -46,7 +46,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCameraComponent> TitleView; // Only frames the title shot, never rendered from
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UStaticMeshComponent> Trail; // Lit up to the furthest unlocked stop, its U coordinate is the stop index
+	TObjectPtr<UStaticMeshComponent> Trail; // Hidden leftover mesh; live diamonds are spawned per chapter
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera", meta = (ClampMin = "0.05"))
 	float ChapterMoveDuration = 0.85f;
@@ -82,6 +82,19 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "UI")
 	TSubclassOf<UUserWidget> HudClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	TObjectPtr<UStaticMesh> TrailBeadMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	TObjectPtr<UMaterialInterface> TrailBeadMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "1", ClampMax = "10"))
+	int32 MaxTrailBeads = 10;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	float TrailBeadSize = 34.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	FLinearColor TrailLitColour = FLinearColor(1.0f, 0.72f, 0.28f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+	FLinearColor TrailDimColour = FLinearColor(0.05f, 0.055f, 0.16f);
 
 	UPROPERTY(BlueprintAssignable, Category = "Menu3D")
 	FMenu3DViewSignature OnViewChanged;
@@ -140,6 +153,9 @@ private:
 	void FocusSelectedStop(float Duration);
 	void SetView(EMenu3DView NewView);
 	void PlayMenuSound(USoundBase* Sound, float Pitch = 1.0f) const;
+	void RebuildTrail();
+	FVector TrailPoint(const AMenuChapterStop& From, const AMenuChapterStop& To, float Alpha) const;
+	void UpdateSkyBackdrop();
 
 	UPROPERTY()
 	TArray<TObjectPtr<AMenuChapterStop>> Stops;
@@ -147,6 +163,12 @@ private:
 	TObjectPtr<UUserWidget> Hud;
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> TrailMaterial;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> TrailBeads;
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> TrailBeadMaterials;
+	TArray<int32> TrailBeadChapter;
+	TArray<int32> TrailBeadLevel;
 
 	EMenu3DView View = EMenu3DView::Title;
 	int32 SelectedStop = 0;

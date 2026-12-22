@@ -62,7 +62,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Beacon")
 	float BobHeight = 12.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Beacon")
-	float SpinSpeed = 30.0f;
+	float SwayAngle = 7.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Beacon")
+	float SwaySpeed = 0.35f;
 
 	void SetProgress(TArray<bool> InLevelsUnlocked, bool bInCompleted);
 	void SetFocused(bool bInFocused);

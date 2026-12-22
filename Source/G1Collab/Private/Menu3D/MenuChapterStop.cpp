@@ -9,7 +9,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "DA_ChapterData.h"
 #include "Engine/Texture2D.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 AMenuChapterStop::AMenuChapterStop()
@@ -55,10 +58,19 @@ void AMenuChapterStop::Tick(float DeltaTime)
 
 	FocusAlpha = FMath::FInterpTo(FocusAlpha, bFocused ? 1.0f : 0.0f, DeltaTime, 5.0f);
 	const float Glow = IsUnlocked() ? FMath::Lerp(IdleGlow, FocusGlow, FocusAlpha) : LockedGlow;
-	const float Bob = FMath::Sin(GetWorld()->GetTimeSeconds() * 1.4f + StopIndex) * BobHeight;
+	const float Time = GetWorld()->GetTimeSeconds();
+	const float Bob = FMath::Sin(Time * 1.4f + StopIndex) * BobHeight;
 
 	Beacon->SetRelativeLocation(BeaconLocation + FVector(0.0f, 0.0f, Bob));
-	Beacon->AddRelativeRotation(FRotator(0.0f, SpinSpeed * DeltaTime, 0.0f));
+	if (const APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		if (PlayerController->PlayerCameraManager)
+		{
+			const FVector ToCamera = PlayerController->PlayerCameraManager->GetCameraLocation() - Beacon->GetComponentLocation();
+			const float Sway = FMath::Sin(Time * SwaySpeed + StopIndex) * SwayAngle;
+			Beacon->SetWorldRotation(FRotator(0.0f, ToCamera.Rotation().Yaw + Sway, 0.0f));
+		}
+	}
 	Beacon->SetRelativeScale3D(BeaconScale * FMath::Lerp(0.8f, 1.15f, FocusAlpha));
 	BeaconLight->SetIntensity(LightIntensity * Glow / FMath::Max(FocusGlow, UE_KINDA_SMALL_NUMBER));
 

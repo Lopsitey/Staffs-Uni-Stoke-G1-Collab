@@ -15,6 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Menu3D/MenuChapterStop.h"
+#include "UObject/ConstructorHelpers.h"
 
 AMenu3DDirector::AMenu3DDirector()
 {
@@ -35,6 +36,19 @@ AMenu3DDirector::AMenu3DDirector()
 	Trail->SetupAttachment(RootComponent);
 	Trail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Trail->SetCastShadow(false);
+	Trail->SetHiddenInGame(true);
+	Trail->SetVisibility(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BeadMesh(TEXT("/Game/Prototypes/Menu3D/Meshes/SM_Menu3D_Bead.SM_Menu3D_Bead"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BeadMaterial(TEXT("/Game/Prototypes/Menu3D/Materials/M_Menu3D_Beacon.M_Menu3D_Beacon"));
+	if (BeadMesh.Succeeded())
+	{
+		TrailBeadMesh = BeadMesh.Object;
+	}
+	if (BeadMaterial.Succeeded())
+	{
+		TrailBeadMaterial = BeadMaterial.Object;
+	}
 }
 
 void AMenu3DDirector::OnConstruction(const FTransform& Transform)
@@ -54,6 +68,7 @@ void AMenu3DDirector::BeginPlay()
 	Algo::SortBy(Stops, [](const AMenuChapterStop* Stop) { return Stop->StopIndex; });
 
 	TrailMaterial = Trail->CreateDynamicMaterialInstance(0);
+	UpdateSkyBackdrop();
 	RefreshProgress();
 	SelectedStop = FMath::Max(Stops.FindLastByPredicate([](const AMenuChapterStop* Stop) { return Stop->IsUnlocked(); }), 0);
 
@@ -85,12 +100,6 @@ void AMenu3DDirector::Tick(float DeltaTime)
 
 	AdvanceMove(DeltaTime);
 	UpdateCamera(DeltaTime);
-
-	TrailProgress = FMath::FInterpConstantTo(TrailProgress, TrailTarget, DeltaTime, 0.8f);
-	if (TrailMaterial)
-	{
-		TrailMaterial->SetScalarParameterValue(TEXT("Progress"), TrailProgress);
-	}
 
 	const AMenuChapterStop* Stop = GetSelectedStop();
 	if (View == EMenu3DView::Launching && !bChapterStarted && MoveTime >= MoveDuration && Stop)
@@ -208,6 +217,7 @@ void AMenu3DDirector::RefreshProgress()
 			TrailTarget = Stop->StopIndex;
 		}
 	}
+	RebuildTrail();
 
 	AMenuChapterStop* Stop = GetSelectedStop();
 	if (View == EMenu3DView::Chapter && Stop)
@@ -283,16 +293,107 @@ void AMenu3DDirector::FocusSelectedStop(float Duration)
 	Stop->SetFocused(true);
 	SelectedLevel = Stop->GetStartLevel();
 	StartMove(MakePose(Stop->ViewCamera->GetComponentTransform(), Stop->ViewCamera->FieldOfView), Duration);
+	UpdateSkyBackdrop();
 	OnSelectionChanged.Broadcast(Stop, SelectedLevel);
 }
 
 void AMenu3DDirector::SetView(EMenu3DView NewView)
 {
 	View = NewView;
+	UpdateSkyBackdrop();
 	OnViewChanged.Broadcast(View);
+}
+
+void AMenu3DDirector::UpdateSkyBackdrop()
+{
+	const AMenuChapterStop* Stop = GetSelectedStop();
+	const bool bShow = View == EMenu3DView::Chapter && Stop && Stop->StopIndex == 2;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("SkyBackdrop")))
+		{
+			It->SetActorHiddenInGame(!bShow);
+			break;
+		}
+	}
 }
 
 void AMenu3DDirector::PlayMenuSound(USoundBase* Sound, float Pitch) const
 {
 	UGameplayStatics::PlaySound2D(this, Sound, SoundVolume, Pitch);
+}
+
+FVector AMenu3DDirector::TrailPoint(const AMenuChapterStop& From, const AMenuChapterStop& To, float Alpha) const
+{
+	const FVector Start = From.GetActorLocation();
+	const FVector End = To.GetActorLocation();
+	const FVector Origin = GetActorLocation();
+	const FVector StartOffset = Start - Origin;
+	const FVector EndOffset = End - Origin;
+	const float StartAngle = FMath::Atan2(StartOffset.Y, StartOffset.X);
+	const float EndAngle = StartAngle + FMath::FindDeltaAngleRadians(StartAngle, FMath::Atan2(EndOffset.Y, EndOffset.X));
+	const float Angle = FMath::Lerp(StartAngle, EndAngle, Alpha);
+	const float Radius = FMath::Lerp(StartOffset.Size2D(), EndOffset.Size2D(), Alpha) + 80.0f;
+	const float Height = FMath::Lerp(Start.Z, End.Z, Alpha) + 70.0f + FMath::Sin(Alpha * UE_PI) * 40.0f;
+	return Origin + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Height - Origin.Z);
+}
+
+void AMenu3DDirector::RebuildTrail()
+{
+	for (UStaticMeshComponent* Bead : TrailBeads)
+	{
+		if (Bead)
+		{
+			Bead->DestroyComponent();
+		}
+	}
+	TrailBeads.Reset();
+	TrailBeadMaterials.Reset();
+	TrailBeadChapter.Reset();
+	TrailBeadLevel.Reset();
+
+	if (!TrailBeadMesh)
+	{
+		TrailBeadMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Prototypes/Menu3D/Meshes/SM_Menu3D_Bead.SM_Menu3D_Bead"));
+	}
+	if (!TrailBeadMaterial)
+	{
+		TrailBeadMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Prototypes/Menu3D/Materials/M_Menu3D_Beacon.M_Menu3D_Beacon"));
+	}
+	if (!TrailBeadMesh || !TrailBeadMaterial)
+	{
+		return;
+	}
+
+	for (int32 Chapter = 0; Chapter + 1 < Stops.Num(); ++Chapter)
+	{
+		const AMenuChapterStop* From = Stops[Chapter];
+		const AMenuChapterStop* To = Stops[Chapter + 1];
+		const int32 Count = FMath::Clamp(From->GetLevelCount(), 0, MaxTrailBeads);
+		for (int32 Level = 0; Level < Count; ++Level)
+		{
+			const float Alpha = static_cast<float>(Level + 1) / static_cast<float>(Count + 1);
+			UStaticMeshComponent* Bead = NewObject<UStaticMeshComponent>(this);
+			Bead->SetStaticMesh(TrailBeadMesh);
+			Bead->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Bead->SetCastShadow(false);
+			Bead->SetupAttachment(RootComponent);
+			Bead->RegisterComponent();
+			Bead->SetWorldLocation(TrailPoint(*From, *To, Alpha));
+			Bead->SetWorldScale3D(FVector(TrailBeadSize / 50.0f));
+
+			UMaterialInstanceDynamic* Material = Bead->CreateDynamicMaterialInstance(0, TrailBeadMaterial);
+			const bool bLit = From->IsLevelUnlocked(Level);
+			if (Material)
+			{
+				Material->SetVectorParameterValue(TEXT("Colour"), bLit ? TrailLitColour : TrailDimColour);
+				Material->SetScalarParameterValue(TEXT("Glow"), bLit ? 6.0f : 0.35f);
+			}
+
+			TrailBeads.Add(Bead);
+			TrailBeadMaterials.Add(Material);
+			TrailBeadChapter.Add(Chapter);
+			TrailBeadLevel.Add(Level);
+		}
+	}
 }
