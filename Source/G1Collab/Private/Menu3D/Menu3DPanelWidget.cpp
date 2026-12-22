@@ -84,6 +84,10 @@ void UMenu3DPanelWidget::Show(float Delay)
 void UMenu3DPanelWidget::Hide()
 {
 	bShown = false;
+	if (GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
 }
 
 UImage* UMenu3DPanelWidget::MakeIcon(UTexture2D* Texture, const FVector2D& Size) const
