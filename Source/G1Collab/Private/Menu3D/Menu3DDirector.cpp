@@ -417,8 +417,8 @@ FTransform AMenu3DDirector::CaveMouthPose(const AMenuChapterStop& Stop) const
 {
 	const FVector Approach = Stop.ApproachCamera->GetComponentLocation();
 	const FVector Interior = Stop.ViewCamera->GetComponentLocation();
-	FVector Mouth = FMath::Lerp(Approach, Interior, 0.42f);
-	Mouth.Z = 160.0f;
+	FVector Mouth = FMath::Lerp(Approach, Interior, 0.46f);
+	Mouth.Z = Interior.Z;
 	const FRotator Rotation = (Interior - Mouth).Rotation();
 	return FTransform(Rotation, Mouth);
 }
@@ -429,7 +429,7 @@ void AMenu3DDirector::ContinueFocusMove()
 	{
 		bEnteringInterior = false;
 		bHoldingApproach = true;
-		ApproachHold = 0.85f;
+		ApproachHold = 0.5f;
 		return;
 	}
 
@@ -596,14 +596,8 @@ void AMenu3DDirector::RebuildTrail()
 			Bead->SetCastShadow(false);
 			Bead->SetupAttachment(RootComponent);
 			Bead->RegisterComponent();
-			const FVector Eye = From->ViewCamera->GetComponentLocation();
-			const FVector Portal = From->GetActorLocation();
-			const FVector Forward = (Portal - Eye).GetSafeNormal();
-			const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
-			const float Side = From->HasApproachCamera() ? -1.0f : 1.0f;
-			const FVector Point = Portal + Right * Side * (180.0f + Level * 72.0f) - Forward * 160.0f + FVector(0.0f, 0.0f, 110.0f + Level * 12.0f);
-			Bead->SetWorldLocation(Point);
-			Bead->SetWorldScale3D(FVector(TrailBeadSize / 28.0f));
+			Bead->SetWorldLocation(TrailPoint(*From, *To, Alpha));
+			Bead->SetWorldScale3D(FVector(TrailBeadSize / 50.0f));
 			Bead->SetVisibility(false);
 			Bead->SetHiddenInGame(true);
 
