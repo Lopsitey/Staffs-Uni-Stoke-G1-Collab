@@ -4,5 +4,9 @@
   "main": "src/worker.mjs",
   "compatibility_date": "2026-07-15",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true
+  "workers_dev": true,
+  "vars": {
+    // Set to "true" and redeploy to also open issues for Unreal Editor crashes.
+    "REPORT_EDITOR_CRASHES": "false"
+  }
 }
