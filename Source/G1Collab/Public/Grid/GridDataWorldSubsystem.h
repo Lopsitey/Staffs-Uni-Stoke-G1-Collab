@@ -4,7 +4,6 @@
 #include "GameplayTagContainer.h"
 
 class UCPPCell;
-class ULevel;
 
 UENUM()
 enum ELayerType
@@ -77,9 +76,8 @@ class G1COLLAB_API UGridDataWorldSubsystem : public UWorldSubsystem
 
 	//Busy sources and the game time at which each one expires
 	TMap<TWeakObjectPtr<UObject>, double> BusySources;
-	//Sublevels that were loaded when the grid was cleared and are waiting to be torn down
-	TSet<TWeakObjectPtr<ULevel>> RetiringLevels;
-	bool bAwaitingNewGrid = false;
+	//Set when the grid is cleared; busy sources are ignored until a new data layer is populated
+	bool bGridCleared = false;
 
 	void ClearBusySources();
 	bool IsBusySourceUsable(const UObject* Source) const;

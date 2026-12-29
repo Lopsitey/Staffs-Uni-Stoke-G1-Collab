@@ -127,30 +127,8 @@ bool UGridDataWorldSubsystem::IsBusy()
 void UGridDataWorldSubsystem::ClearBusySources()
 {
 	BusySources.Reset();
-	bAwaitingNewGrid = true;
-
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	for (auto It = RetiringLevels.CreateIterator(); It; ++It)
-	{
-		if (!It->IsValid())
-		{
-			It.RemoveCurrent();
-		}
-	}
-
-	// Sublevels stay loaded through their exit animation, so their actors can still start sequences.
-	for (ULevel* Level : World->GetLevels())
-	{
-		if (Level && Level != World->PersistentLevel)
-		{
-			RetiringLevels.Add(Level);
-		}
-	}
+	// Outgoing sublevels stay loaded through their exit animation, so their actors can still start sequences.
+	bGridCleared = true;
 }
 
 bool UGridDataWorldSubsystem::IsBusySourceUsable(const UObject* Source) const
@@ -160,7 +138,7 @@ bool UGridDataWorldSubsystem::IsBusySourceUsable(const UObject* Source) const
 	{
 		return false;
 	}
-	if (bAwaitingNewGrid && DataLayer.IsEmpty())
+	if (bGridCleared && DataLayer.IsEmpty())
 	{
 		return false;
 	}
@@ -182,7 +160,7 @@ bool UGridDataWorldSubsystem::IsBusySourceUsable(const UObject* Source) const
 	}
 
 	ULevel* Level = Actor->GetLevel();
-	if (!Level || Level->bIsBeingRemoved || RetiringLevels.Contains(Level))
+	if (!Level || Level->bIsBeingRemoved)
 	{
 		return false;
 	}
