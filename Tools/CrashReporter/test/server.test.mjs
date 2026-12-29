@@ -126,6 +126,16 @@ test('measures time since start from the session start', () => {
   assert.match(issueFromCrash(report({ SecondsSinceStart: '0' })).body, /Time since start: Unknown/);
 });
 
+test('redacts credentials that straddle the log truncation point', () => {
+  const secret = 'A'.repeat(40);
+  const log = `${'line\n'.repeat(4000)}token=${secret} ${'x'.repeat(7970)}\n`;
+  const { body } = issueFromCrash(crashArchive(new Map([
+    ['CrashContext.runtime-xml', crashContext()],
+    ['StepsToTheStars-Session-Crash.log', Buffer.from(log)],
+  ])));
+  assert.doesNotMatch(body, /AAAA/);
+});
+
 test('withholds the engine log from Shipping builds and gives the local storage location', () => {
   const { body } = issueFromCrash(report());
   assert.doesNotMatch(body, /EngineLogMarker/);

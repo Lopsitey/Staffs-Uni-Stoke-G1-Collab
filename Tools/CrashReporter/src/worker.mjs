@@ -108,8 +108,14 @@ function html(value, limit) {
 }
 
 function logHtml(value, limit) {
-  const text = html(value.slice(-limit), limit);
-  return text.length > limit * 1.25 ? `…[truncated]\n${text.slice(-limit)}` : text;
+  // Start on a whole line so redaction sees the full prefix of any credential or path.
+  let start = Math.max(0, value.length - limit * 2);
+  if (start > 0) {
+    const newline = value.indexOf('\n', start);
+    start = newline < 0 ? value.length : newline + 1;
+  }
+  const text = html(value.slice(start), Infinity);
+  return text.length > limit ? `…[truncated]\n${text.slice(-limit)}` : text;
 }
 
 function readCrash(compressed) {

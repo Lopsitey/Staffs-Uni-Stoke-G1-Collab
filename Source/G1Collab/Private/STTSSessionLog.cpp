@@ -1,6 +1,7 @@
 #include "STTSSessionLog.h"
 
 #include "Containers/StringConv.h"
+#include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -47,6 +48,7 @@ namespace
 		FDelegateHandle LevelAddedHandle;
 		FDelegateHandle TravelFailureHandle;
 		FDelegateHandle CrashHandle;
+		FTSTicker::FDelegateHandle SettingsTicker;
 	};
 
 	FSessionLogState& State()
@@ -155,6 +157,11 @@ namespace
 			});
 		}
 		LogSettingsIfChanged();
+		Log.SettingsTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+		{
+			LogSettingsIfChanged();
+			return true;
+		}), 2.0f);
 	}
 
 	void StageCrashCopy()
@@ -282,6 +289,7 @@ void STTSSessionLog::Stop()
 		Write(TEXT("Session"), TEXT("Session ended normally"));
 	}
 
+	FTSTicker::RemoveTicker(Log.SettingsTicker);
 	FCoreDelegates::OnFEngineLoopInitComplete.Remove(Log.StartupHandle);
 	FCoreDelegates::OnHandleSystemError.Remove(Log.CrashHandle);
 	FCoreUObjectDelegates::PreLoadMap.Remove(Log.PreLoadMapHandle);
