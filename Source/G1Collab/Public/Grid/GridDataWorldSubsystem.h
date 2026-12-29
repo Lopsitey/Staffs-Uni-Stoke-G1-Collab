@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 
 class UCPPCell;
+class ULevel;
 
 UENUM()
 enum ELayerType
@@ -44,7 +45,7 @@ class G1COLLAB_API UGridDataWorldSubsystem : public UWorldSubsystem
 	UFUNCTION(BlueprintCallable)
 	UCPPCell* GetCellFromDataLayer(FVector2D GridPos, bool& bCellLocated);
 	UFUNCTION(BlueprintCallable)
-	void ClearDataLayer(){DataLayer.Empty();}
+	void ClearDataLayer(){DataLayer.Empty(); ClearBusySources();}
 	
 	UFUNCTION(BlueprintCallable)
 	FORCEINLINE void OverrideDataLayer(TMap<FVector2D,UObject*> newLayer ){DataLayer = newLayer;};
@@ -61,7 +62,7 @@ class G1COLLAB_API UGridDataWorldSubsystem : public UWorldSubsystem
 	void ClearDynamicLayer() {DynamicLayer.Empty();};
 
 	UFUNCTION(BlueprintCallable)
-	void ClearSystem(){DynamicLayer.Empty(); DataLayer.Empty();};
+	void ClearSystem(){DynamicLayer.Empty(); DataLayer.Empty(); ClearBusySources();};
 	UFUNCTION(BlueprintCallable)	
 	TMap<FVector2D,UObject*> GetDataLayer() {return DataLayer;}
 	UFUNCTION(BlueprintCallable)	
@@ -74,7 +75,29 @@ class G1COLLAB_API UGridDataWorldSubsystem : public UWorldSubsystem
 	UPROPERTY(VisibleAnywhere)
 	TMap<FVector2D,UObject*> DynamicLayer;
 
+	//Busy sources and the game time at which each one expires
+	TMap<TWeakObjectPtr<UObject>, double> BusySources;
+	//Sublevels that were loaded when the grid was cleared and are waiting to be torn down
+	TSet<TWeakObjectPtr<ULevel>> RetiringLevels;
+	bool bAwaitingNewGrid = false;
+
+	void ClearBusySources();
+	bool IsBusySourceUsable(const UObject* Source) const;
+	void PruneBusySources();
+
 	public:
+	//Marks Source as busy, holding player input until RemoveBusySource is called with the same object.
+	//Repeated calls with the same Source keep a single entry and refresh its safety timeout.
+	UFUNCTION(BlueprintCallable, Category = "Grid|Busy", meta = (DefaultToSelf = "Source"))
+	void AddBusySource(UObject* Source);
+	UFUNCTION(BlueprintCallable, Category = "Grid|Busy", meta = (DefaultToSelf = "Source"))
+	void RemoveBusySource(UObject* Source);
+	UFUNCTION(BlueprintPure, Category = "Grid|Busy")
+	bool IsBusy();
+	//True when no busy sources are registered.
+	UFUNCTION(BlueprintPure, Category = "Grid|Busy")
+	bool IsIdle() {return !IsBusy();}
+
 	UPROPERTY(BlueprintAssignable,BlueprintCallable)
 	FAllCellsFoundSigniture OnAllCellsFound;
 	UPROPERTY(BlueprintAssignable,BlueprintCallable)
