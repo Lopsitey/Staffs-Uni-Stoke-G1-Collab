@@ -123,6 +123,7 @@ test('measures time since start from the session start', () => {
     .replace('<GameData>', '<GameData><STTS.StartTicks>639341827233430000</STTS.StartTicks>');
   const { body } = issueFromCrash(crashArchive(new Map([['CrashContext.runtime-xml', Buffer.from(xml)]])));
   assert.match(body, /Time since start: 50s/);
+  assert.match(issueFromCrash(report({ SecondsSinceStart: '0' })).body, /Time since start: Unknown/);
 });
 
 test('withholds the engine log from Shipping builds and gives the local storage location', () => {

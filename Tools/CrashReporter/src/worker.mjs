@@ -227,9 +227,10 @@ function formatIssue({ files, xml }) {
   // Unreal often leaves SecondsSinceStart at 0, so prefer the session start time (100 ns ticks).
   const startTicks = Number(xmlValue(gameData, 'STTS.StartTicks'));
   const crashTicks = Number(xmlValue(xml, 'TimeOfCrash'));
+  const reportedSeconds = xmlValue(xml, 'SecondsSinceStart');
   const seconds = startTicks > 0 && crashTicks >= startTicks
     ? String(Math.round((crashTicks - startTicks) / 1e7))
-    : xmlValue(xml, 'SecondsSinceStart');
+    : Number(reportedSeconds) > 0 ? reportedSeconds : '';
   const state = [
     `Chapter: ${html(xmlValue(gameData, 'STTS.Chapter') || 'Unknown', 128)}`,
     `Map: ${html(xmlValue(gameData, 'STTS.Map') || 'Unknown', 128)}`,
