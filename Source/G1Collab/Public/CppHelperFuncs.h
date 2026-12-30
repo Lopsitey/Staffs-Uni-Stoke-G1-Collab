@@ -13,6 +13,7 @@ UCLASS()
 class G1COLLAB_API UCppHelperFuncs : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
+public:
 	// creates a instanced component
 	UFUNCTION(BlueprintCallable, meta=(DeterminesOutputType="ComponentClass", DynamicOutputParam="ReturnValue"))
 	static UActorComponent* CreateComponent(AActor *TargetActor, TSubclassOf<UActorComponent> ComponentClass, FTransform RelativeTransform, bool bManualAttachment = false)
@@ -32,4 +33,8 @@ class G1COLLAB_API UCppHelperFuncs : public UBlueprintFunctionLibrary
 
 	UFUNCTION(BlueprintPure, Category="Rendering")
 	static bool IsRunningSM5();
+
+	// Same grid tile always returns the same delay in [MinDelay, MaxDelay].
+	UFUNCTION(BlueprintPure, Category="Grid", meta=(WorldContext="WorldContextObject"))
+	static double GetGridBasedAnimDelay(const UObject* WorldContextObject, AActor* Actor, double MinDelay, double MaxDelay);
 };
